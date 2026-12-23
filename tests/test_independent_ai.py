@@ -10,7 +10,49 @@ from secondary.contracts import sha
 from secondary.ingestion import PROFILE, ingest
 from secondary_ai import download
 from secondary_ai.__main__ import seal
-from secondary_ai.runtime import model_profile
+from secondary_ai.runtime import model_profile, checked_generation
+from secondary.contracts import Fault
+
+
+class RecoveryTest(unittest.TestCase):
+    def test_retry_uses_sealed_ids_and_rejects_a_number_printed_in_the_source(self):
+        prompts, logs = [], []
+        answers = iter(["[99] 허용되지 않은 근거", "[42] 올바른 근거"])
+        def generate(prompt, budget):
+            prompts.append(prompt)
+            return dict(answer=next(answers), generated=12, capped=False)
+        result = checked_generation("GROUP", "[42] 원문\n[99] 원문 속 번호", 208,
+                                    generate, len, logs.append, [42], lambda: None)
+        self.assertEqual(result["answer"], "[42] 올바른 근거")
+        self.assertEqual([v["failure"] for v in logs], ["BAD_CITATION", None])
+        self.assertNotIn("[99]", prompts[1].split("허용된 출처")[-1])
+
+    def test_range_is_rejected_and_replaced_only_by_new_valid_generation(self):
+        logs, prompts = [], []
+        replies = iter(["[343-389] 통합 주장", "[343] 첫 항목\n[345] 둘째 항목"])
+        def generate(prompt, budget):
+            prompts.append(prompt)
+            return dict(answer=next(replies), generated=12, capped=False)
+        result = checked_generation("GROUP", "[343] 첫 항목\n[345] 둘째 항목\n[389] 셋째 항목",
+                                    208, generate, len, logs.append, [343, 345, 389], lambda: None)
+        self.assertEqual(logs[0]["failure"], "BAD_CITATION")
+        self.assertIn("번호 범위", prompts[1])
+        self.assertIn("[343] [345] [389]", prompts[1])
+        self.assertEqual(result["answer"], "[343] 첫 항목\n[345] 둘째 항목")
+
+    def test_never_truncate_or_publish_on_three_failures(self):
+        calls = []
+        def bad(prompt, budget):
+            return dict(answer="[7] 첫째\n[7] 둘째\n[7] 셋째", generated=10, capped=False)
+        with self.assertRaisesRegex(Fault, "TOO_MANY_CLAIMS"):
+            checked_generation("GROUP", "원문", 208, bad, len, calls.append, [7], lambda: None)
+        self.assertEqual(len(calls), 3)
+        def revoked():
+            if len(calls) == 4:
+                raise Fault("STALE")
+        with self.assertRaisesRegex(Fault, "STALE"):
+            checked_generation("GROUP", "원문", 208, bad, len, calls.append, [7], revoked)
+        self.assertEqual(len(calls), 4)
 
 
 class InstallationTest(unittest.TestCase):

@@ -66,7 +66,14 @@ def run(pipe, root, raw, worker_id, models):
         service.receive(bridge.receive(raw))
         while True:
             event = events.get(timeout=3600)
-            pipe.send_bytes(bridge.send(event))
+            wire = bridge.send(event)
+            if event["message_type"] == "ERROR":
+                from secondary.wire004 import decode
+                detail = decode(wire)
+                print("SECONDARY ERROR", "task", detail["taskId"], "attempt", detail["attemptId"],
+                      "epoch", detail["leaseEpoch"], detail["errorCode"],
+                      detail.get("errorStep", "-"), detail.get("errorDetail", "-"), flush=True)
+            pipe.send_bytes(wire)
             ack = bridge.receive(pipe.recv_bytes(4096))
             service.receive(ack)
             if ack["decision"] != "ACCEPTED" or event["message_type"] in ("SUBMIT", "ERROR"):

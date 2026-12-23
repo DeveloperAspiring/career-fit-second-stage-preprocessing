@@ -239,7 +239,7 @@ class LiveProcesses(ProcessHarness):
         self.assertEqual(self.java(error), ack)
         altered = decode(error)
         altered.pop("payloadHash")
-        self.assertEqual(self.java(wire004.encode(dict(altered, errorCode="INTERNAL"))), b"MESSAGE_CONFLICT")
+        self.assertEqual(self.java(wire004.encode(dict(altered, errorCode="INTERNAL", errorDetail="PROCESSING_FAILED"))), b"MESSAGE_CONFLICT")
         self.assertEqual(self.java(wire004.encode(dict(altered, leaseEpoch=4))), b"CONTEXT_MISMATCH")
         self.send(again, ack)
         self.assertEqual(again.communicate(timeout=10)[0], b"")

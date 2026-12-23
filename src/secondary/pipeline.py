@@ -52,7 +52,8 @@ def analyze(job, store, backend, emit, guard, step, verify_input=None):
         progress("GROUPS_READY")
         step("EXTRACT")
         rows = extract(blocks, groups, backend, trace, guard,
-                       lambda n: progress("EXTRACT", n, len(groups)))
+                       lambda n: progress("EXTRACT", n, len(groups)),
+                       begin=lambda n: step(f"EXTRACT_{n}"))
         bundle = dict(schema="secondary-candidates-v1", **lineage(job),
                       terms=[dict(term=k, paths=v) for k, v in terms.items()], ranks=ranks,
                       groups=groups, aliases=aliases, rows=rows, trace=trace)

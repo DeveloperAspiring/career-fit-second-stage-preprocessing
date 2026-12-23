@@ -1,4 +1,5 @@
 """Per-installation durable report journal. One writer per private state directory."""
+from .wire004 import ERROR_CLASSES
 from .contracts import (OWNER, Fault, canonical, decode, identifier, matches, require,
                         validate_report)
 
@@ -8,13 +9,7 @@ def failure(exc, substep, job):
         code = "TIMEOUT"
     elif isinstance(exc, OSError):
         code = "ARTIFACT_IO"
-    elif isinstance(exc, Fault) and str(exc) in {
-        "BAD_VECTOR", "BAD_MASK", "BAD_MEMORY", "PROFILE_MISMATCH", "DENIED", "CORRUPT_INPUT",
-        "BAD_SCOPE", "BAD_LOCATOR", "MIXED_SCOPE", "TEXT_CHANGED", "INPUT_CHANGED", "WRONG_INPUT",
-        "EMPTY_RESPONSE", "BAD_TERM", "TRUNCATED", "CONTEXT_LIMIT", "BAD_CITATION", "BAD_PATH",
-        "TOO_MANY_CLAIMS", "AMBIGUOUS_SOURCE", "BAD_CHECKPOINT", "INCOMPATIBLE_CHECKPOINT",
-        "CORRUPT_CHECKPOINT", "UNSAFE_RESUME", "ARTIFACT_CONFLICT", "BAD_BLOCK_ID",
-    }:
+    elif isinstance(exc, Fault) and str(exc) in ERROR_CLASSES:
         code = str(exc)
     elif isinstance(exc, Fault):
         code = "INVALID_CONTRACT"

@@ -40,25 +40,30 @@ def create():
     return local_backend(os.environ["SECONDARY_MODELS"], os.environ["SECONDARY_RUN"])
 
 
-def checked_generation(stage, prompt, limit, generate, count, record):
-    import re
+def checked_generation(stage, prompt, limit, generate, count, record, allowed, guard):
     from secondary.extraction import parse
     from secondary.contracts import Fault
 
     maximum = 2 if stage == "GROUP" else 5
-    ids = {int(v) for v in re.findall(r"(?m)^\[([0-9]{1,19})\]", prompt)}
+    # Only sealed source IDs are evidence. Filing text may itself contain [numbers].
+    ids = set(allowed)
+    require(ids and all(type(k) is int and k >= 0 for k in ids), "BAD_BLOCK_ID")
+    choices = " ".join(f"[{k}]" for k in sorted(ids))
     hints = [
         "",
-        "\n출력 제한을 반드시 지키세요. 최대 "
-        + str(maximum)
-        + "줄. 제목·목록 기호·설명 없이 각 줄은 [원문번호] 공백 한 문장. 근거가 없으면 없음.",
-        "\n확실한 근거가 있는 가장 중요한 한 건만 [원문번호] 한 문장으로 쓰세요. 근거가 없으면 없음 한 단어만 쓰세요.",
+        f"\n허용된 출처는 {choices} 입니다. 최대 {maximum}줄. 각 줄 맨 앞에 출처 한 개와 공백을 쓰세요."
+        " 번호 범위와 복수 인용은 금지합니다. 여러 자료를 묶지 말고 한 원문에서 직접 확인되는 사실만 쓰세요. 근거가 없으면 없음.",
+        f"\n{choices} 중 근거가 가장 명확한 원문 하나의 번호를 고르세요."
+        " 선택한 표시 하나를 그대로 복사하고 공백 뒤에 그 원문에만 나오는 구체적인 한 문장을 쓰세요."
+        " 하이픈이나 물결표를 사용한 번호 범위, 여러 번호, 설명과 제목은 금지합니다. 근거가 없으면 없음 한 단어만 쓰세요.",
     ]
     for number, hint in enumerate(hints, 1):
         text = prompt + hint
         size = count(text)
         require(size + limit <= 8192, "CONTEXT_LIMIT")
+        guard()
         reply = generate(text, limit)
+        guard()
         answer = reply["answer"]
         failure = None
         try:
@@ -105,15 +110,12 @@ def local_backend(models, home):
     profile = model_profile()
     torch.set_num_threads(min(8, os.cpu_count() or 1))
     print("loading encoder", file=sys.stderr, flush=True)
-    model = (
-        AutoModel.from_pretrained(
+    def load_encoder():
+        return AutoModel.from_pretrained(
             enc, local_files_only=True, torch_dtype=torch.bfloat16
-        )
-        .eval()
-        .to("cuda")
-    )
+        ).eval().to("cuda")
     encoder = QwenEncoder(
-        AutoTokenizer.from_pretrained(enc, local_files_only=True), model, batch_size=3
+        AutoTokenizer.from_pretrained(enc, local_files_only=True), None, batch_size=3
     )
     memory = Memorilla(MemoryModule.from_pretrained(str(mem)).float().eval(), "cpu")
 
@@ -123,8 +125,11 @@ def local_backend(models, home):
         def generate(self, prompt, limit, mem):
             if self.instance is None:
                 print("loading local decoder", file=sys.stderr, flush=True)
-                if model.device.type == "cuda":
-                    model.cpu()
+                # Moving all 4B parameters to RAM can exhaust Windows commit
+                # during GGUF loading. Reload the verified encoder on next use.
+                import gc
+                encoder.net = None
+                gc.collect()
                 torch.cuda.empty_cache()
                 self.instance = GGUF(models)
             return self.instance.generate(prompt, limit, mem=mem)
@@ -135,12 +140,9 @@ def local_backend(models, home):
                 self.instance = None
 
     class Host(Backend):
-        def generate(self, stage, prompt, limit, soft):
-            if stage not in ("GROUP", "GEMMA"):
-                return super().generate(stage, prompt, limit, soft)
-
+        def generate_grounded(self, stage, prompt, limit, allowed, guard):
             def one(text, budget):
-                return super(Host, self).generate(stage, text, budget, soft)
+                return super(Host, self).generate(stage, text, budget, None)
 
             def record(line):
                 with (home / "requests.jsonl").open("ab") as stream:
@@ -157,7 +159,7 @@ def local_backend(models, home):
                 limit,
                 one,
                 lambda value: self.count(value, stage),
-                record,
+                record, allowed, guard,
             )
 
     # Keep document and query embeddings on the same GPU, never co-load both large models.
@@ -165,8 +167,8 @@ def local_backend(models, home):
 
     def encode(texts):
         decoder.close()
-        if model.device.type != "cuda":
-            model.to("cuda")
+        if encoder.net is None:
+            encoder.net = load_encoder()
         return encoder.encode(texts)
 
     host = Host(

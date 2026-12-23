@@ -40,12 +40,13 @@ def parse(text, allowed, maximum):
     return claims
 
 
-def extract(blocks, groups, backend, trace, guard=lambda: None, progress=lambda n: None):
+def extract(blocks, groups, backend, trace, guard=lambda: None, progress=lambda n: None, begin=lambda n: None):
     rows = []
     for number, group in enumerate(groups, 1):
+        begin(number)
         keys = group["ids"]
         response = generate(backend, "GROUP", group_prompt(blocks, keys), GROUP_LIMIT,
-                            trace, guard=guard)
+                            trace, guard=guard, allowed=keys)
         rows.append(parse(response, set(keys), 2))
         progress(number)
     return rows

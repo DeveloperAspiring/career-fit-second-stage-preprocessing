@@ -82,3 +82,12 @@ Get-ChildItem runs -Directory -Filter "trial-*" | Sort-Object LastWriteTime -Des
 - 마스터의 `SecondaryMaster.runBundled`가 [004 메시지](WIRE.md)로 [2차 처리기](src/secondary/pipeline.py)를 감독한다. `& $py -B -m secondary_ai profile`로 코드와 모델의 고정 프로필을 출력한다. 실제 배정에서는 마스터가 승인한 프로필과 일치해야 한다. 2차에는 DB 쓰기 권한이 없다.
 - 일반 [표준 입출력 진입점](src/secondary/__main__.py)은 `--wire 004 --backend secondary_ai.runtime`을 지원한다. 직접 호스팅할 때 `SECONDARY_MODELS`, `SECONDARY_RUN`과 `--worker`, `--artifacts`, `--state`가 필요하다. 마스터 시험은 전용 호스트가 경로와 통신을 관리한다.
 - GPU 없이 코드만 검사할 때는 별도 가상환경에서 2차 저장소 루트 기준 `python -m pip install .`, `python -B -m unittest discover -s tests`를 실행한다. 배정·재개·검증은 대역으로 시험한다. 마스터 DDL 검사 한 건은 단독 복제에서 생략한다. `DART_MASTER_ROOT`를 마스터 절대 경로로 지정하면 포함된다.
+
+## 모델 응답 오류와 재시도
+
+이번 버전은 마스터와 검증용 서브모듈을 먼저 갱신하고 새 프로필을 승인한 후 연결한다. 기존 인증 파일과 모델 파일은 그대로 사용할 수 있다. 네트워크 실행은 저장소의 `src`를 읽는다. 독립 실행용으로 설치한 패키지도 갱신할 때는 같은 가상환경에서 `& $py -m pip install --no-deps .`를 실행한다.
+
+1. 모델 전환 시 GPU 인코더 가중치 참조를 해제한다. 이후 검색 쿼리를 임베딩할 때 검증된 로컬 인코더를 다시 로드한다.
+2. 그룹별 후보는 2개, 최종 문장은 5개까지 허용한다. 유효한 원문 번호는 해당 그룹 또는 최종 후보에서 결정한다. 응답의 형식이나 인용에 문제가 있으면 허용 번호를 안내하고 입력 예산과 임대가 유효한 동안 최대 세 번 생성한다. 잘못된 줄을 임의로 잘라 내거나 추측한 번호로 교체하지 않는다.
+3. 한도를 소진하면 작업자는 `SECONDARY ERROR`에 작업·실행·임대 번호와 범주·실패 단계·세부 코드를 출력한다. `EXTRACT_6`은 6번째 그룹이다. 원문, 프롬프트, 모델 답변, 인증정보는 전송 오류에 포함하지 않는다.
+4. 마스터가 작업을 재배정하면 이전 임대의 검증된 CP2만 재사용할 수 있다. CP2 이전 실패는 새 임대에서 원래 입력부터 다시 처리한다. 보류된 작업은 슬레이브 재시작으로 해제되지 않는다. [마스터의 기록 조회와 복구 절차](https://github.com/DeveloperAspiring/career-fit-master#readme)를 참조한다.

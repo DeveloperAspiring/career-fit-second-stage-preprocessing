@@ -26,6 +26,19 @@ _CHOICES = {
 }
 
 
+# Only these local diagnostics can enter a hashed receipt or operational log.
+ERROR_CLASSES = {
+    code: category
+    for category, codes in {
+        "MODEL_UNAVAILABLE": "TIMEOUT EMPTY_RESPONSE TRUNCATED BAD_VECTOR BAD_MASK BAD_MEMORY PROFILE_MISMATCH BAD_TERM CONTEXT_LIMIT BAD_CITATION AMBIGUOUS_SOURCE TOO_MANY_CLAIMS INVALID_USAGE",
+        "ARTIFACT_UNAVAILABLE": "ARTIFACT_IO ARTIFACT_CONFLICT CORRUPT_CHECKPOINT BAD_PATH",
+        "INPUT_INVALID": "DENIED CORRUPT_INPUT BAD_SCOPE BAD_LOCATOR MIXED_SCOPE TEXT_CHANGED INPUT_CHANGED WRONG_INPUT BAD_CHECKPOINT INCOMPATIBLE_CHECKPOINT UNSAFE_RESUME BAD_BLOCK_ID BAD_ALIASES BAD_CANDIDATE INVALID_CONTRACT",
+        "INTERNAL": "PROCESSING_FAILED",
+    }.items() for code in codes.split()
+}
+ERROR_STEPS = frozenset("UNKNOWN READ_INPUT INPUT_READY RESTORE RESTORED EMBED EMBEDDED KEYWORDS TERMS_READY RETRIEVE GROUPS_READY EXTRACT CHECKPOINT SYNTHESIZE CITATION".split())
+
+
 class Invalid(ValueError):
     """Only a fixed error code may cross this boundary."""
 
@@ -35,12 +48,22 @@ def _require(ok, code="INVALID_MESSAGE"):
         raise Invalid(code)
 
 
+def valid_step(step):
+    return type(step) is str and (step in ERROR_STEPS or bool(re.fullmatch(r"EXTRACT_[1-9][0-9]{0,5}", step)))
+
+
 def _validate(data):
     kind = data.get("type")
     _require(type(kind) is str and kind in _EXTRA)
     keys = _BASE | _EXTRA[kind]
     if kind == "ASSIGN" and "resumeId" in data:
         keys.add("resumeId")
+    if kind == "ERROR" and "errorDetail" in data:
+        keys.update(("errorDetail", "errorStep"))
+        detail, step = data["errorDetail"], data.get("errorStep")
+        _require(type(detail) is str and detail in ERROR_CLASSES and
+                 data.get("errorCode") == ERROR_CLASSES[detail])
+        _require(valid_step(step))
     _require(data.keys() == keys)
     for key, value in data.items():
         if key in _CHOICES:
@@ -49,7 +72,7 @@ def _validate(data):
             _require(type(value) is str and _ID.fullmatch(value))
         elif key in {"inputHash", "artifactHash", "reportHash"}:
             _require(type(value) is str and _HASH.fullmatch(value))
-        elif key != "type":
+        elif key not in {"type", "errorDetail", "errorStep"}:
             _require(type(value) is int and 0 < value < 2**63)
     _require(data["version"] == 1)
     if kind == "ASSIGN":

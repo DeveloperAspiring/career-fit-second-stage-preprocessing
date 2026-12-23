@@ -29,14 +29,7 @@ def assign_frame(job, manifest_id, message_id):
 
 
 def error_class(code):
-    if code in ("TIMEOUT", "EMPTY_RESPONSE", "TRUNCATED", "BAD_VECTOR", "BAD_MEMORY",
-                "BAD_MASK", "PROFILE_MISMATCH", "BAD_TERM", "CONTEXT_LIMIT"):
-        return "MODEL_UNAVAILABLE"
-    if code in ("ARTIFACT_IO", "ARTIFACT_CONFLICT", "CORRUPT_CHECKPOINT", "BAD_PATH"):
-        return "ARTIFACT_UNAVAILABLE"
-    if code == "PROCESSING_FAILED":
-        return "INTERNAL"
-    return "INPUT_INVALID"
+    return wire004.ERROR_CLASSES.get(code, "INPUT_INVALID")
 
 
 class Bridge:
@@ -81,7 +74,18 @@ class Bridge:
         if kind == "PROGRESS":
             data.update(progressSeq=int(body["progress_seq"]), substep=body["substep"])
         elif kind == "ERROR":
-            data["errorCode"] = error_class(body["code"])
+            detail = body["code"] if body["code"] in wire004.ERROR_CLASSES else "INVALID_CONTRACT"
+            # Never change an already persisted receipt hash on upgrade.
+            if private.path(key).exists() and "errorDetail" not in wire004.decode(private.read(key)):
+                require(private.read(self.journal.key(msg["message_id"]) + ".json") == canonical(msg),
+                        "MESSAGE_CONFLICT")
+                data["errorCode"] = ("INPUT_INVALID" if detail in {
+                    "BAD_CITATION", "TOO_MANY_CLAIMS", "AMBIGUOUS_SOURCE", "INVALID_USAGE"
+                } else error_class(detail))
+            else:
+                step = body["substep"]
+                data.update(errorCode=error_class(detail), errorDetail=detail,
+                            errorStep=step if wire004.valid_step(step) else "UNKNOWN")
         elif kind in ("CHECKPOINT", "SUBMIT"):
             require(body["input_hash"] == job["input_hash"], "CONTEXT_MISMATCH")
             artifact = str(uuid5(NAMESPACE, msg["worker_id"] + "/" + msg["message_id"]))

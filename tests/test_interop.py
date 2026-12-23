@@ -35,6 +35,38 @@ class Interop(unittest.TestCase):
             with self.subTest(patch=patch), self.assertRaises(Fault):
                 self.bridge.receive(wire004.encode(data | patch))
 
+    def test_error_diagnostics(self):
+        assignment = self.bridge.receive(self.raw)
+        for code, cat in [("BAD_CITATION","MODEL_UNAVAILABLE"), ("TOO_MANY_CLAIMS","MODEL_UNAVAILABLE"),
+                          ("AMBIGUOUS_SOURCE","MODEL_UNAVAILABLE"), ("BAD_LOCATOR","INPUT_INVALID")]:
+            msg = report(assignment, "ERROR", dict(code=code, substep="EXTRACT_6", last_checkpoint_id=None))
+            self.journal.save(msg)
+            wire = self.bridge.send(msg)
+            data = decode(wire)
+            self.assertEqual((data["errorCode"],data["errorDetail"],data["errorStep"]), (cat,code,"EXTRACT_6"))
+            del data["payloadHash"]
+            for patch in [dict(errorCode="INTERNAL"),dict(errorStep="EXTRACT_0"),
+                          dict(errorDetail="EXTERNAL_DATA"),dict(errorStep="EXTRACT_5\\n")]:
+                with self.assertRaises(wire004.Invalid):
+                    wire004.encode(data | patch)
+            del data["errorDetail"]
+            with self.assertRaises(wire004.Invalid):
+                wire004.encode(data)
+            del data["errorStep"]
+            self.assertEqual(wire004.decode(wire004.encode(data))["errorCode"], cat)
+
+    def test_unknown_step_and_pre_upgrade_replay(self):
+        a = self.bridge.receive(self.raw)
+        m = report(a, "ERROR", dict(code="BAD_CITATION", substep="OTHER", last_checkpoint_id=None))
+        self.journal.save(m)
+        self.assertEqual(wire004.decode(self.bridge.send(m))["errorStep"], "UNKNOWN")
+        old = report(a, "ERROR", dict(code="BAD_CITATION", substep="EXTRACT", last_checkpoint_id=None))
+        self.journal.save(old)
+        from secondary.interop import context
+        before = wire004.encode(dict(context(a), type="ERROR", messageId=old["message_id"], errorCode="INPUT_INVALID"))
+        self.store.put(self.journal.key(old["message_id"])+".wire", before)
+        self.assertEqual(self.bridge.send(old), before)
+
     def test_frames(self):
         for raw in (self.raw.replace(b"SECONDARY", b"PRIMARY"), self.raw + b" "*4096,
                     self.raw.replace(b'"version":1', b'"version":1,"version":1'),
@@ -51,6 +83,8 @@ class Interop(unittest.TestCase):
         self.assertEqual(Bridge(self.store, self.journal).send(msg), raw)
         receipt = decode(raw)
         self.assertEqual(receipt.pop("errorCode"), "MODEL_UNAVAILABLE")
+        self.assertEqual(receipt.pop("errorDetail"), "TIMEOUT")
+        self.assertEqual(receipt.pop("errorStep"), "SYNTHESIZE")
         receipt.update(type="RECEIPT", reportHash=receipt.pop("payloadHash"), decision="ACCEPTED")
         for patch in (dict(reportHash=msg["payload_hash"]), dict(leaseEpoch=4),
                       dict(inputHash="e"*64), dict(workerId=22)):

@@ -44,4 +44,4 @@ def synthesize(blocks, rows, manifest, backend, trace, guard=lambda: None):
 서로 다른 핵심 사업 방향을 중요도 순으로 최대 5줄 쓰세요.
 각 줄은 [원문번호] 한 문장으로 직접 확인되는 행동과 추진 단계만 쓰세요.
 계획과 실행을 구별하세요. 근거가 없으면 없음."""
-    return generate(backend, route, prompt, 320, trace, guard=guard), keys
+    return generate(backend, route, prompt, 320, trace, guard=guard, allowed=keys), keys
