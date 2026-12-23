@@ -1,6 +1,7 @@
 """Offline Gemma GGUF inference with optional Memorilla soft tokens."""
 
 import ctypes
+import logging
 from functools import lru_cache
 import os
 from pathlib import Path
@@ -22,6 +23,8 @@ def binding():
             os.add_dll_directory(str(Path(torch.__file__).resolve().parent / "lib"))
         )
     import llama_cpp
+
+    logging.getLogger("llama-cpp-python").setLevel(logging.WARNING)
 
     return llama_cpp
 

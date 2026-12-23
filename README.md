@@ -4,7 +4,7 @@
 
 ## 1. 설치
 
-검증 환경은 Windows x64, PowerShell, Git, Python 3.12 x64, RTX 5060 Ti 16GB, NVIDIA 드라이버 610.88이다. CUDA 13.0용 PyTorch와 llama.cpp를 설치한다. CPU 전용, 다른 OS와 더 작은 GPU의 동작은 확인하지 않았다. 임베딩과 생성 모델을 번갈아 GPU에 올리며 CPU 메모리도 사용한다. 다른 GPU 작업을 종료하고 SSD 여유 공간 45GB 이상을 권장한다. 설치 중에는 임시 폴더에도 여유 공간이 필요하다.
+검증 환경은 Windows x64, PowerShell, Git, Python 3.12 x64, RTX 5060 Ti 16GB, NVIDIA 드라이버 610.88이다. CUDA 13.0용 PyTorch와 llama.cpp를 설치한다. CPU 전용, 다른 OS와 더 작은 GPU의 동작은 확인하지 않았다. 임베딩과 생성 모델을 번갈아 GPU에 올리며 CPU 메모리도 사용한다. 시험 PC의 RAM은 32GB였다. 다른 GPU 작업을 종료하고 SSD 여유 공간 45GB 이상을 권장한다. 설치 중에는 임시 폴더에도 여유 공간이 필요하다.
 
 처음에는 GitHub, PyPI, download.pytorch.org, Hugging Face 및 각 다운로드 서버에 연결해야 한다. [고정 모델 목록](src/secondary_ai/models.json)에는 소스 저장소, 리비전, 파일 크기 및 SHA-256이 있다. 가중치는 Git에 포함하지 않는다. 사용 전에 [Qwen](https://huggingface.co/Qwen/Qwen3-Embedding-4B), [Memorilla](https://huggingface.co/DataPhreak/Memorilla-Gemma4-26B-A4B), [Gemma](https://huggingface.co/google/gemma-4-26B-A4B-it), [GGUF](https://huggingface.co/bartowski/google_gemma-4-26B-A4B-it-GGUF)의 이용 조건을 확인한다. [Memorilla 추론 코드 출처와 라이선스](src/secondary_ai/stanford/SOURCE.md)를 함께 제공한다.
 
@@ -38,7 +38,7 @@ Get-ChildItem runs/preview -Recurse -Filter CP3.json | Get-Content -Encoding utf
 - 예제는 가상 기업의 폐배터리 사업 문단 3개다. `CP2`와 `CP3` 경로, 후보 수, `semantic_review REQUIRED`를 확인한다. `FOUND`와 `NO_EVIDENCE` 모두 정상 결과다. 인용 정확도와 문장 의미는 사람이 확인한다. 단독 실행은 예시 식별자를 사용하며 서비스 DB를 변경하지 않는다.
 - 개인 입력은 접근 권한이 있는 UTF-8 문서를 한 줄에 한 문단씩 작성하고 `& $py -B -m secondary_ai demo --models $models --input .\sample.txt --output runs/my-first`로 실행한다. 결과 폴더에는 원문과 후보가 남는다. 실행마다 새 폴더를 지정한다.
 - 다운로드 중단 시 같은 명령을 재실행한다. `.part` 이어받기를 지원한다. 지문이 다르면 해당 파일을 전용 모델 폴더 밖으로 옮긴 뒤 다시 받는다. `& $py -B -m secondary_ai.download --models $models --verify-only`로 오프라인 검사가 가능하다. 실행 시에도 전체 모델 지문을 검사하므로 디스크 속도에 따라 몇 분 걸릴 수 있다.
-- `CUDA unavailable`, DLL 오류, 메모리 부족이 발생하면 64비트 Python 버전, 드라이버, `pip check`, `doctor`, GPU 여유 메모리를 순서대로 확인한다. 실모델을 불러오지 못하면 실행을 중단한다.
+- `CUDA unavailable`, DLL 오류, 메모리 부족이 발생하면 64비트 Python 버전, 드라이버의 CUDA 13.0 지원, Microsoft Visual C++ x64 런타임, `pip check`, `doctor`, GPU 여유 메모리를 순서대로 확인한다. 실모델을 불러오지 못하면 실행을 중단한다.
 
 ## 3. Java 마스터와 MySQL 연동
 
