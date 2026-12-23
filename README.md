@@ -2,6 +2,26 @@
 
 1차에서 선택한 공시 문단을 임베딩하고 사업별 근거를 찾아 후보 문장을 생성한다. **단독 실행**은 모델 다운로드부터 CP2 중간 결과와 CP3 후보 생성까지 진행한다. **마스터 연동**은 별도 저장소의 Java 마스터가 작업을 배정하고 MySQL에 CP4를 채택하는 과정까지 검증한다. 1차와 2차는 직접 통신하지 않는다.
 
+## 다른 PC의 마스터에 연결해 상시 대기
+
+[마스터 PC 설정](https://github.com/DeveloperAspiring/career-fit-master#readme)에서 `init`을 먼저 실행한다. 마스터가 발급한 **secondary.json 한 개**를 안전한 경로로 이 PC에 복사한다. 이 파일에는 접속 주소, 서버 인증서, 단계별 인증키가 들어 있다. 채팅이나 Git으로 공유하지 않는다. 마스터와 이 PC의 시간을 동기화한다. DB 계정, 공유 폴더, 외부에서 이 PC로 들어오는 포트는 필요 없다.
+
+아래 1~2절에서 가상환경과 모델을 준비한 뒤, `Get-ChildItem`으로 CP3를 확인했다면 바로 여기부터 실행한다. 이미 모델이 있으면 다시 다운로드할 필요가 없다. 처음 한 번 저장소 루트에서 `New-Item -ItemType Directory -Force .credentials`를 실행하고 받은 파일을 `.credentials\secondary.json`으로 저장한다.
+
+### 매번 실행할 명령
+
+저장소 루트의 PowerShell 창에서 실행한다. 재시작할 때도 같은 명령을 사용한다.
+
+```powershell
+.\.venv\Scripts\python.exe -B -u .\network_worker.py --config .\.credentials\secondary.json --models .\models
+```
+
+- `ONLINE SECONDARY`와 `WAITING SECONDARY`가 나오면 정상이다. 창을 열어 둔다. `Ctrl+C`로 종료한다.
+- 배정되면 `ASSIGN`이 출력된다. `SUBMIT ACCEPTED`는 마스터가 CP3 후보를 받았다는 뜻이다. 최종 채택은 마스터의 `SECONDARY CP4 ADOPTED`로 확인한다. 완료 후 다시 대기한다.
+- `RECONNECT`가 반복되면 인증 파일과 단계, 인증서 유효 기간, 마스터 주소와 방화벽을 확인한다. `Test-NetConnection <마스터IP> -Port 9443`의 IP와 포트를 실제 값으로 바꿔 점검한다. 연결이 끊기면 실행 중인 자식 프로세스를 종료하고 자동 재접속한다.
+- 모델은 배정 시 로드한다. 확인과 로딩에 몇 분이 걸릴 수 있다. 외부 모델 경로를 사용했다면 `--models`에 실제 경로를 지정한다. 작업 파일은 `runs/secondary/lease-*`에만 임시 보관한다. 권한 있는 계정으로 실행하고 비정상 종료 후 남은 파일은 작업이 끝난 뒤 점검한다.
+- 이 프로세스는 종료할 때까지 대기한다. PC 재부팅 후 자동 시작하려면 Windows 작업 스케줄러의 실행 프로그램에 Python 절대 경로, 인수에 위 명령의 `-B`부터 나머지 부분, 시작 위치에 저장소 루트를 넣는다. 동일 계정으로 한 인스턴스만 실행한다.
+
 ## 1. 설치
 
 검증 환경은 Windows x64, PowerShell, Git, Python 3.12 x64, RTX 5060 Ti 16GB, NVIDIA 드라이버 610.88이다. CUDA 13.0용 PyTorch와 llama.cpp를 설치한다. CPU 전용, 다른 OS와 더 작은 GPU의 동작은 확인하지 않았다. 임베딩과 생성 모델을 번갈아 GPU에 올리며 CPU 메모리도 사용한다. 시험 PC의 RAM은 32GB였다. 다른 GPU 작업을 종료하고 SSD 여유 공간 45GB 이상을 권장한다. 설치 중에는 임시 폴더에도 여유 공간이 필요하다.
