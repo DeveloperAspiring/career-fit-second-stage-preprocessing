@@ -27,3 +27,7 @@ dist/
 artifacts/
 state/
 .venv*/
+models/
+*.part
+*.whl
+*.dist-info/

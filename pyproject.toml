@@ -4,9 +4,26 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dart-secondary"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.12"
 dependencies = ["numpy>=1.26", "scipy>=1.11"]
+
+[project.optional-dependencies]
+ai = [
+    "torch==2.13.0+cu130",
+    "transformers==4.55.2",
+    "tokenizers==0.21.4",
+    "numpy==2.5.1",
+    "scipy==1.18.0",
+    "safetensors==0.8.0",
+    "huggingface-hub==0.36.2",
+    "Jinja2>=3.1.6,<4",
+    "diskcache>=5.6.1",
+    "llama-cpp-python @ https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.37-cu130/llama_cpp_python-0.3.37-py3-none-win_amd64.whl#sha256=f69bfa0cc23bcdf7ff1f3381c4b92d91667cb1b546a5312d939241426c150522"
+]
+
+[tool.setuptools.package-data]
+secondary_ai = ["models.json", "stanford/LICENSE", "stanford/SOURCE.md"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
