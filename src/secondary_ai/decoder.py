@@ -72,6 +72,15 @@ def prompt_ids(path, question, with_memory, *, uniform=False):
     return left + ids(after), len(left)
 
 
+def claim_grammar(allowed):
+    # Built from validated integer keys only; never interpolate any filing or model text.
+    if not allowed or any(type(k) is not int or not 0 <= k < 10**19 for k in allowed):
+        raise ValueError("BAD_BLOCK_ID")
+    refs = " | ".join(f'"[{k}] "' for k in sorted(set(allowed)))
+    return ('root ::= "없음" | ref body' + "\nref ::= " + refs +
+            "\n" + r"body ::= [^\x00-\x20\x5b\x5d\x7f] [^\x00-\x1f\x5b\x5d\x7f]*" + "\n")
+
+
 class GGUF:
     name = "IQ4_XS"
 
@@ -144,7 +153,19 @@ class GGUF:
             raise ValueError("Invalid logits")
         return arr
 
-    def generate(self, q, limit, mem=None, *, uniform=True):
+    def generate(self, q, limit, mem=None, *, uniform=True, allowed=None):
+        if allowed is None:
+            return self._decode(q, limit, mem, uniform, None)
+        rule = claim_grammar(allowed).encode("utf-8")
+        sampler = self.ll.llama_sampler_init_grammar(self.vocab, rule, b"root")
+        if not sampler:
+            raise RuntimeError("Cannot initialize citation grammar")
+        try:
+            return self._decode(q, limit, mem, uniform, sampler)
+        finally:
+            self.ll.llama_sampler_free(sampler)
+
+    def _decode(self, q, limit, mem, uniform, sampler):
         t = time.perf_counter()
         ids, pos = prompt_ids(self.gem, q, mem is not None, uniform=uniform)
         count = 16 if mem is not None else 0
@@ -167,8 +188,23 @@ class GGUF:
         first = self.logits().copy()
         ttft = time.perf_counter() - t
         out = []
+        if sampler is not None:
+            candidates = (self.ll.llama_token_data * self.n)()
+            view = np.ctypeslib.as_array(candidates)
+            view["id"] = np.arange(self.n, dtype=np.int32)
         for _ in range(limit):
-            token = int(self.logits().argmax())
+            if sampler is None:
+                token = int(self.logits().argmax())
+            else:
+                # Apply the grammar before greedy selection, not as a text rewrite.
+                view["logit"] = self.logits()
+                cur = self.ll.llama_token_data_array(candidates, self.n, -1, False)
+                self.ll.llama_sampler_apply(sampler, ctypes.byref(cur))
+                best = int(view["logit"][:cur.size].argmax())
+                if not np.isfinite(view["logit"][best]):
+                    raise RuntimeError("No valid citation token")
+                token = int(view["id"][best])
+                self.ll.llama_sampler_accept(sampler, token)
             out.append(token)
             if token in (1, 106, 50) or self.ll.llama_vocab_is_eog(self.vocab, token):
                 break

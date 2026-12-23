@@ -40,7 +40,7 @@ def create():
     return local_backend(os.environ["SECONDARY_MODELS"], os.environ["SECONDARY_RUN"])
 
 
-def checked_generation(stage, prompt, limit, generate, count, record, allowed, guard):
+def checked_generation(stage, prompt, limit, generate, count, record, allowed, guard, constrained=None):
     from secondary.extraction import parse
     from secondary.contracts import Fault
 
@@ -62,7 +62,10 @@ def checked_generation(stage, prompt, limit, generate, count, record, allowed, g
         size = count(text)
         require(size + limit <= 8192, "CONTEXT_LIMIT")
         guard()
-        reply = generate(text, limit)
+        if number == len(hints) and constrained is not None:
+            reply = constrained(text, limit, ids)
+        else:
+            reply = generate(text, limit)
         guard()
         answer = reply["answer"]
         failure = None
@@ -79,6 +82,7 @@ def checked_generation(stage, prompt, limit, generate, count, record, allowed, g
                 input_tokens=size,
                 generated=reply["generated"],
                 failure=failure,
+                constrained=number == len(hints) and constrained is not None,
             )
         )
         if failure is None:
@@ -160,6 +164,7 @@ def local_backend(models, home):
                 one,
                 lambda value: self.count(value, stage),
                 record, allowed, guard,
+                lambda text, budget, ids: decoder.instance.generate(text, budget, allowed=ids)[0],
             )
 
     # Keep document and query embeddings on the same GPU, never co-load both large models.

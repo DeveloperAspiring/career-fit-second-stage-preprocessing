@@ -40,6 +40,28 @@ class RecoveryTest(unittest.TestCase):
         self.assertIn("[343] [345] [389]", prompts[1])
         self.assertEqual(result["answer"], "[343] 첫 항목\n[345] 둘째 항목")
 
+    def test_final_generation_is_constrained_and_still_validated(self):
+        from secondary_ai.decoder import claim_grammar
+        ids = {11, 42}
+        grammar = claim_grammar(ids)
+        self.assertIn('"[11] " | "[42] "', grammar)
+        self.assertIn('"없음"', grammar)
+        for invalid in ([], [-1], ["1"], [True], [10**19]):
+            with self.assertRaises(ValueError):
+                claim_grammar(invalid)
+        log = []
+        def malformed(prompt, budget):
+            return dict(answer="[11-42] 범위", generated=7, capped=False)
+        def constrained(prompt, budget, allowed):
+            self.assertEqual(allowed, ids)
+            return dict(answer="[42] 단일 근거", generated=8, capped=False)
+        checked_generation("GROUP", "원문", 208, malformed, len, log.append, ids, lambda: None, constrained)
+        self.assertEqual([r["constrained"] for r in log], [False, False, True])
+        self.assertIsNone(log[-1]["failure"])
+        with self.assertRaisesRegex(Fault,"BAD_CITATION"):
+            checked_generation("GROUP", "원문", 208, malformed, len, log.append, ids, lambda: None,
+                               lambda text, limit, keys: malformed(text, limit))
+
     def test_never_truncate_or_publish_on_three_failures(self):
         calls = []
         def bad(prompt, budget):
